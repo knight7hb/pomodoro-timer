@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>番茄钟</title>
+<style>
+  :root {
+    --bg-deep: #0a0c1a;
+    --panel-bg: rgba(18, 20, 42, 0.75);
+    --panel-border: rgba(255, 255, 255, 0.06);
+    --text-primary: #e8e8f0;
+    --text-secondary: #7a7d9c;
+    --text-muted: #52557a;
+    --gradient-warm: linear-gradient(135deg, #ff4d6a 0%, #ff8c42 100%);
+    --gradient-green: linear-gradient(135deg, #00d68f 0%, #00b377 100%);
+    --ring-glow: 0 0 24px rgba(255, 77, 106, 0.35), 0 0 48px rgba(255, 140, 66, 0.15);
+    --btn-green-glow: 0 0 20px rgba(0, 214, 143, 0.45), 0 0 40px rgba(0, 179, 119, 0.2);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', 'PingFang SC', sans-serif;
+    background: radial-gradient(ellipse at 50% 40%, #161b3a 0%, #0d1025 50%, #080b18 100%);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    user-select: none;
+    -webkit-app-region: no-drag;
+    overflow: hidden;
+  }
+
+  /* Ambient glow behind the panel */
+  body::before {
+    content: '';
+    position: fixed;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 500px; height: 600px;
+    background: radial-gradient(ellipse, rgba(255, 77, 106, 0.08) 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .window {
+    width: 420px;
+    min-height: 640px;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: 28px;
+    box-shadow:
+      0 8px 40px rgba(0, 0, 0, 0.5),
+      0 1px 0 rgba(255, 255, 255, 0.04) inset;
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 0 28px 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* ===== TITLEBAR ===== */
+  .titlebar {
+    width: 100%;
+    height: 40px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    -webkit-app-region: drag;
+    flex-shrink: 0;
+  }
+  .titlebar-title {
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+  }
+  .titlebar-dots {
+    display: flex;
+    gap: 8px;
+    -webkit-app-region: no-drag;
+  }
+  .titlebar-dots button {
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    border: none;
+    cursor: pointer;
+    transition: transform 0.15s, opacity 0.15s;
+  }
+  .titlebar-dots button:hover { transform: scale(1.2); }
+  .dot-min  { background: #f4b731; }
+  .dot-close { background: #ff5f57; }
+
+  /* ===== MODE TABS ===== */
+  .mode-tabs {
+    display: flex;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 14px;
+    padding: 4px;
+    gap: 4px;
+    margin: 12px 0 24px;
+    flex-shrink: 0;
+  }
+  .mode-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 16px;
+    border-radius: 11px;
+    border: none;
+    cursor: pointer;
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-weight: 600;
+    background: transparent;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    white-space: nowrap;
+    position: relative;
+  }
+  .mode-tab:hover { color: var(--text-primary); }
+  .mode-tab.active {
+    background: var(--gradient-warm);
+    color: #fff;
+    box-shadow: 0 4px 12px rgba(255, 77, 106, 0.3);
+  }
+  .mode-tab.active:hover { color: #fff; }
+  .mode-icon { font-size: 14px; line-height: 1; }
+
+  /* ===== TIMER RING ===== */
+  .timer-ring {
+    position: relative;
+    width: 270px;
+    height: 270px;
+    flex-shrink: 0;
+  }
+  .timer-ring svg {
+    transform: rotate(-90deg);
+    overflow: visible;
+  }
+
+  /* Tick marks */
+  .tick-mark {
+    stroke: rgba(255, 255, 255, 0.08);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+  }
+
+  .ring-bg {
+    fill: none;
+    stroke: rgba(255, 255, 255, 0.05);
+    stroke-width: 6;
+  }
+
+  .ring-progress {
+    fill: none;
+    stroke: url(#ringGradient);
+    stroke-width: 6;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.4s linear;
+    filter: url(#ringGlow);
+  }
+  .ring-progress.break {
+    stroke: url(#ringGradientBreak);
+    filter: url(#ringGlowBreak);
+  }
+
+  /* Leading dot */
+  .ring-dot {
+    fill: #fff;
+    filter: url(#dotGlow);
+  }
+
+  .time-display {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    pointer-events: none;
+  }
+  .time-text {
+    font-size: 62px;
+    font-weight: 200;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 3px;
+    line-height: 1;
+    text-shadow: 0 0 40px rgba(255, 255, 255, 0.15);
+  }
+  .session-label {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    margin-top: 6px;
+    font-weight: 500;
+    letter-spacing: 1px;
+  }
+
+  /* ===== CONTROLS ===== */
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-top: 20px;
+    flex-shrink: 0;
+  }
+
+  .btn-side {
+    width: 46px; height: 46px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary);
+    font-size: 18px;
+    cursor: pointer;
+    transition: all 0.25s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .btn-side:hover {
+    border-color: rgba(255, 255, 255, 0.2);
+    color: #fff;
+    background: rgba(255, 255, 255, 0.08);
+    transform: scale(1.06);
+  }
+  .btn-side:active { transform: scale(0.95); }
+
+  .btn-start {
+    width: 66px; height: 66px;
+    border-radius: 50%;
+    border: none;
+    background: var(--gradient-green);
+    color: #fff;
+    font-size: 26px;
+    cursor: pointer;
+    box-shadow: var(--btn-green-glow);
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .btn-start::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+    background: transparent;
+    border: 2px solid rgba(0, 214, 143, 0.2);
+    transition: all 0.3s;
+  }
+  .btn-start:hover {
+    transform: scale(1.08);
+    box-shadow: 0 0 28px rgba(0, 214, 143, 0.55), 0 0 56px rgba(0, 179, 119, 0.25);
+  }
+  .btn-start:hover::after {
+    border-color: rgba(0, 214, 143, 0.4);
+    inset: -8px;
+  }
+  .btn-start:active { transform: scale(0.94); }
+  .btn-start.paused {
+    background: var(--gradient-warm);
+    box-shadow: var(--ring-glow);
+  }
+  .btn-start.paused::after {
+    border-color: rgba(255, 77, 106, 0.2);
+  }
+  .btn-start.paused:hover {
+    box-shadow: 0 0 28px rgba(255, 77, 106, 0.5), 0 0 56px rgba(255, 140, 66, 0.2);
+  }
+  .btn-start.paused:hover::after {
+    border-color: rgba(255, 77, 106, 0.4);
+  }
+
+  .status-text {
+    color: var(--text-muted);
+    font-size: 13px;
+    margin-top: 10px;
+    font-weight: 500;
+    letter-spacing: 0.5px;
+    transition: color 0.3s;
+    flex-shrink: 0;
+  }
+
+  /* ===== STATS PANEL ===== */
+  .stats-panel {
+    width: 100%;
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 18px;
+    padding: 16px 8px;
+    margin-top: auto;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    flex-shrink: 0;
+  }
+  .stat-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    flex: 1;
+  }
+  .stat-divider {
+    width: 1px;
+    height: 32px;
+    background: rgba(255, 255, 255, 0.06);
+    flex-shrink: 0;
+  }
+  .stat-icon {
+    width: 36px; height: 36px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    line-height: 1;
+    margin-bottom: 2px;
+  }
+  .stat-icon.orange { background: rgba(255, 140, 66, 0.15); }
+  .stat-icon.green  { background: rgba(0, 214, 143, 0.12); }
+  .stat-icon.blue   { background: rgba(77, 166, 255, 0.12); }
+  .stat-value {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.5px;
+  }
+  .stat-label {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 500;
+    letter-spacing: 0.3px;
+  }
+</style>
+</head>
+<body>
+
+<div class="window">
+  <!-- Titlebar -->
+  <div class="titlebar">
+    <span class="titlebar-title">番茄钟</span>
+    <div class="titlebar-dots">
+      <button class="dot-min" id="btnMin"></button>
+      <button class="dot-close" id="btnClose"></button>
+    </div>
+  </div>
+
+  <!-- Mode Tabs -->
+  <div class="mode-tabs">
+    <button class="mode-tab active" data-mode="work">
+      <span class="mode-icon">🍅</span> 工作 25min
+    </button>
+    <button class="mode-tab" data-mode="short">
+      <span class="mode-icon">☕</span> 短休息 5min
+    </button>
+    <button class="mode-tab" data-mode="long">
+      <span class="mode-icon">🌿</span> 长休息 15min
+    </button>
+  </div>
+
+  <!-- Timer Ring -->
+  <div class="timer-ring">
+    <svg width="270" height="270" viewBox="0 0 270 270">
+      <defs>
+        <linearGradient id="ringGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#ff4d6a"/>
+          <stop offset="50%" stop-color="#ff6b4a"/>
+          <stop offset="100%" stop-color="#ff8c42"/>
+        </linearGradient>
+        <linearGradient id="ringGradientBreak" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#00d68f"/>
+          <stop offset="100%" stop-color="#00b377"/>
+        </linearGradient>
+        <filter id="ringGlow" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="3.5" result="blur"/>
+          <feMerge>
+            <feMergeNode in="blur"/>
+            <feMergeNode in="SourceGraphic"/>
+          </feMerge>
+        </filter>
+        <filter id="ringGlowBreak" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="3.5" result="blur"/>
+          <feMerge>
+            <feMergeNode in="blur"/>
+            <feMergeNode in="SourceGraphic"/>
+          </feMerge>
+        </filter>
+        <filter id="dotGlow" x="-100%" y="-100%" width="300%" height="300%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="2.5" result="blur"/>
+          <feMerge>
+            <feMergeNode in="blur"/>
+            <feMergeNode in="SourceGraphic"/>
+          </feMerge>
+        </filter>
+      </defs>
+
+      <!-- Tick marks: one short line every 30° -->
+      <g id="ticks"></g>
+
+      <!-- Background ring -->
+      <circle class="ring-bg" cx="135" cy="135" r="124"/>
+
+      <!-- Progress ring -->
+      <circle class="ring-progress" id="ringProgress" cx="135" cy="135" r="124"
+              stroke-dasharray="779.11" stroke-dashoffset="0"/>
+
+      <!-- Leading dot -->
+      <circle class="ring-dot" id="ringDot" cx="135" cy="11" r="5"/>
+    </svg>
+
+    <div class="time-display">
+      <div class="time-text" id="timeText">25:00</div>
+      <div class="session-label" id="sessionLabel">第 1 个番茄</div>
+    </div>
+  </div>
+
+  <!-- Controls -->
+  <div class="controls">
+    <button class="btn-side" id="btnReset" title="重置">↺</button>
+    <button class="btn btn-start" id="btnStart" title="开始">▶</button>
+    <button class="btn-side" id="btnSkip" title="跳过">⏭</button>
+  </div>
+
+  <div class="status-text" id="statusText">准备开始</div>
+
+  <!-- Stats Panel -->
+  <div class="stats-panel">
+    <div class="stat-item">
+      <span class="stat-icon green">✅</span>
+      <span class="stat-value" id="statCompleted">0</span>
+      <span class="stat-label">今日完成</span>
+    </div>
+    <div class="stat-divider"></div>
+    <div class="stat-item">
+      <span class="stat-icon blue">⏱</span>
+      <span class="stat-value" id="statMinutes">0min</span>
+      <span class="stat-label">专注时长</span>
+    </div>
+    <div class="stat-divider"></div>
+    <div class="stat-item">
+      <span class="stat-icon orange">🔥</span>
+      <span class="stat-value" id="statStreak">0天</span>
+      <span class="stat-label">连续专注</span>
+    </div>
+  </div>
+</div>
+
+<script>
+const MODES = {
+  work:  { label: '工作', minutes: 25, gradientId: 'ringGradient', glowId: 'ringGlow' },
+  short: { label: '短休息', minutes: 5,  gradientId: 'ringGradientBreak', glowId: 'ringGlowBreak' },
+  long:  { label: '长休息', minutes: 15, gradientId: 'ringGradientBreak', glowId: 'ringGlowBreak' }
+};
+
+const R = 124;
+const CIRCUMFERENCE = 2 * Math.PI * R; // ≈779.11
+
+let currentMode = 'work';
+let timeLeft = MODES.work.minutes * 60;
+let totalTime = MODES.work.minutes * 60;
+let timerId = null;
+let isRunning = false;
+let sessions = 0;
+let totalFocusMinutes = 0;
+let streakDays = 0;
+
+// DOM refs
+const timeText      = document.getElementById('timeText');
+const ringProgress  = document.getElementById('ringProgress');
+const ringDot       = document.getElementById('ringDot');
+const btnStart      = document.getElementById('btnStart');
+const btnReset      = document.getElementById('btnReset');
+const btnSkip       = document.getElementById('btnSkip');
+const statusText    = document.getElementById('statusText');
+const sessionLabel  = document.getElementById('sessionLabel');
+const modeTabs      = document.querySelectorAll('.mode-tab');
+const ticksGroup    = document.getElementById('ticks');
+
+const statCompleted = document.getElementById('statCompleted');
+const statMinutes   = document.getElementById('statMinutes');
+const statStreak    = document.getElementById('statStreak');
+
+// ---- Generate tick marks ----
+(function buildTicks() {
+  let html = '';
+  for (let i = 0; i < 60; i++) {
+    const angle = (i / 60) * Math.PI * 2;
+    const inner = R - 10;
+    const outer = R - (i % 5 === 0 ? 4 : 7);
+    const x1 = 135 + inner * Math.cos(angle);
+    const y1 = 135 + inner * Math.sin(angle);
+    const x2 = 135 + outer * Math.cos(angle);
+    const y2 = 135 + outer * Math.sin(angle);
+    html += `<line class="tick-mark" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+  }
+  ticksGroup.innerHTML = html;
+})();
+
+function formatTime(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+
+function dotPosition(fraction) {
+  // fraction: 0 = done, 1 = full time remaining
+  // Progress arc head is at clockwise angle from top
+  const angleDeg = fraction * 360;
+  const angleRad = ((90 - angleDeg) * Math.PI) / 180;
+  return {
+    x: 135 + R * Math.cos(angleRad),
+    y: 135 - R * Math.sin(angleRad)
+  };
+}
+
+function updateDisplay() {
+  timeText.textContent = formatTime(timeLeft);
+  const fraction = timeLeft / totalTime;
+  ringProgress.setAttribute('stroke-dashoffset', CIRCUMFERENCE * (1 - fraction));
+  const pos = dotPosition(fraction);
+  ringDot.setAttribute('cx', pos.x);
+  ringDot.setAttribute('cy', pos.y);
+}
+
+function setMode(mode) {
+  currentMode = mode;
+  timeLeft = MODES[mode].minutes * 60;
+  totalTime = MODES[mode].minutes * 60;
+
+  const isBreak = mode !== 'work';
+  ringProgress.className.baseVal = isBreak ? 'ring-progress break' : 'ring-progress';
+
+  updateDisplay();
+
+  modeTabs.forEach(t => t.classList.remove('active'));
+  document.querySelector(`[data-mode="${mode}"]`).classList.add('active');
+
+  if (mode === 'work') {
+    statusText.textContent = '准备开始';
+    sessionLabel.textContent = `第 ${sessions + 1} 个番茄`;
+  } else {
+    statusText.textContent = MODES[mode].label + '时间';
+  }
+
+  if (!isRunning) {
+    btnStart.innerHTML = '▶';
+  }
+}
+
+function updateStats() {
+  statCompleted.textContent = sessions;
+  statMinutes.textContent = totalFocusMinutes + 'min';
+  statStreak.textContent = streakDays + '天';
+}
+
+function pause() {
+  clearInterval(timerId);
+  timerId = null;
+  isRunning = false;
+  btnStart.innerHTML = '▶';
+  btnStart.classList.add('paused');
+  statusText.textContent = '已暂停';
+}
+
+function start() {
+  isRunning = true;
+  btnStart.innerHTML = '⏸';
+  btnStart.classList.remove('paused');
+  statusText.textContent = currentMode === 'work' ? '专注中...' : '休息中...';
+
+  timerId = setInterval(() => {
+    timeLeft--;
+    updateDisplay();
+
+    if (timeLeft <= 0) {
+      clearInterval(timerId);
+      timerId = null;
+      isRunning = false;
+      btnStart.innerHTML = '▶';
+      btnStart.classList.add('paused');
+
+      if (currentMode === 'work') {
+        sessions++;
+        totalFocusMinutes += MODES.work.minutes;
+        updateStats();
+        sessionLabel.textContent = `已完成 ${sessions} 个番茄`;
+        if (window.electron) {
+          window.electron.notify('番茄钟', '工作时间结束！休息一下吧');
+        }
+        setMode('short');
+      } else {
+        if (window.electron) {
+          window.electron.notify('番茄钟', '休息时间结束，开始新的番茄吧！');
+        }
+        setMode('work');
+      }
+    }
+  }, 1000);
+}
+
+btnStart.addEventListener('click', () => {
+  if (isRunning) { pause(); } else { start(); }
+});
+
+btnReset.addEventListener('click', () => {
+  pause();
+  timeLeft = MODES[currentMode].minutes * 60;
+  updateDisplay();
+  statusText.textContent = '已重置';
+  setTimeout(() => {
+    if (!isRunning) statusText.textContent = '准备开始';
+  }, 1500);
+});
+
+btnSkip.addEventListener('click', () => {
+  pause();
+  if (currentMode === 'work') {
+    setMode('short');
+  } else {
+    setMode('work');
+  }
+});
+
+modeTabs.forEach(tab => {
+  tab.addEventListener('click', () => {
+    pause();
+    setMode(tab.dataset.mode);
+  });
+});
+
+document.getElementById('btnMin').addEventListener('click', () => {
+  if (window.electron) window.electron.minimize();
+});
+document.getElementById('btnClose').addEventListener('click', () => {
+  if (window.electron) window.electron.close();
+});
+
+// Init
+ringProgress.setAttribute('stroke-dasharray', CIRCUMFERENCE);
+updateDisplay();
+updateStats();
+</script>
+
+</body>
+</html>
